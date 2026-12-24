@@ -282,10 +282,16 @@ class Engine {
 public:
     EngineSpec spec;
 
-    explicit Engine(const EngineSpec& s, bool calibrate = true) : spec(s) {
+    explicit Engine(const EngineSpec& s, bool calibrate = true, uint32_t seed = 0) : spec(s) {
+        if (seed) rng.s = seed;                                          // 0 = the same small differences every time
         build();
         if (calibrate) calibrateLevels();
     }
+
+    // What calibrating and idling have found, to start the same engine again without them.
+    struct Levels { double ex, in, mech, idle; };
+    Levels levels() const           { return {gEx, gIn, gMech, idleTrim}; }
+    void setLevels(const Levels& l) { gEx = l.ex; gIn = l.in; gMech = l.mech; idleTrim = l.idle; }
 
     // ---- controls ------------------------------------------------------------
     // The pedals are targets: a foot needs a moment to travel, see pedals().
