@@ -297,6 +297,17 @@ public:
     void start()               { ignition = true; starter = 5.0; catchT = 0.45 + 0.5 * rng.uni(); }
     void warmStart()           { ignition = true; catchT = 0; omega = spec.idle * 2 * PI / 60; }
 
+    // Driven by another program: it sets speed, gas and spark cut before every few steps.
+    void hold(double rpm, double gas, bool cut, bool run = true) {
+        holdRpm = true; ignition = run;
+        omega = std::max(1.0, rpm) * 2 * PI / 60;
+        gasTarget = pedal = clampd(gas, 0, 1);
+        limiting = cut; if (cut) limitHold = 0.001;
+    }
+    void release()                  { holdRpm = false; }                 // back to its own speed
+    void click(double strength = 9) { clunk = strength; }                // the gearbox
+    void setHeat(double h)          { heat = clampd(h, 0, 1); }
+
     enum class Shift { Ok, AtEnd, TooFast };
     Shift shift(int dir) {
         if (spec.propeller) return Shift::AtEnd;
