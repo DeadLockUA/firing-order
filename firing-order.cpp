@@ -243,6 +243,7 @@ struct EngineSpec {
     double crossMix = 0;
     double steep = 1.0;                          // exhaust rasp
     double exNoise = 1.0;                        // turbulence hiss
+    double intakeHiss = 1.0, turboHiss = 1.0;    // the same at the air inlet and in the compressor
     double airHz = 11000;                        // distance to the listener dulls the exhaust
 
     double runnerLen = 0.32, plenum = 3.0;       // metres, litres
@@ -880,7 +881,7 @@ private:
         pPlenum = clampd(pPlenum, 0.12 * PATM, 6 * PATM);
         throttleFlow += 0.02 * (-md - throttleFlow);
 
-        const double hiss = inNoise.lp(rng.bi()) * std::fabs(Ud) * duct.Z * 0.05;
+        const double hiss = inNoise.lp(rng.bi()) * std::fabs(Ud) * duct.Z * 0.05 * spec.intakeHiss;
         const double back = -ductTip.lp(duct.outF) * 0.96;
         in = duct.outF + back + hiss;
         duct.send(duct.outB + duct.Z * Ud, back);
@@ -1106,7 +1107,7 @@ private:
             phTurbo += rps * (1 + 0.05 * wob) * DT; phTurbo -= std::floor(phTurbo);
             const double lvl = std::pow(turbo, 1.6) * (0.35 + 0.65 * thr);
             y += (std::sin(2 * PI * phTurbo) * 0.55 + 0.30 * std::sin(4 * PI * phTurbo)) * lvl * 0.075 * spec.whistle;
-            y += whLp.lp(rng.bi()) * lvl * turbo * 0.045 * spec.whistle;            // compressor rush
+            y += whLp.lp(rng.bi()) * lvl * turbo * 0.045 * spec.whistle * spec.turboHiss;   // compressor rush
             if (bovT > 0) {
                 bovT -= DT;
                 double nz = bovLp.lp(rng.bi()); nz = bovHp.hp(nz);
