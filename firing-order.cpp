@@ -35,6 +35,7 @@
 // =============================================================================
 
 // Define FIRING_ORDER_NO_APP to include the simulation in another program: no audio output, screen, keys or main().
+// Call flushDenormals() once on its audio thread, or engines that are switched off use 2 to 3 times more CPU.
 #ifndef FIRING_ORDER_NO_APP
 #if defined(_WIN32)
   #ifndef NOMINMAX
@@ -100,7 +101,7 @@ static double smooth01(double x) { x = clampd(x, 0, 1); return x * x * (3 - 2 * 
 static double lpCoef(double fc, double sr = SR) { return 1.0 - std::exp(-2 * PI * fc / sr); }
 
 // Very small numbers make CPUs crawl; tell the CPU to round them to zero.
-static void flushDenormals() {
+[[maybe_unused]] static void flushDenormals() {
 #ifdef HAS_SSE
     _mm_setcsr(_mm_getcsr() | 0x8040);
 #endif
@@ -302,7 +303,7 @@ public:
     void coldStart()           { neutral(); ignition = false; coolT = 0.4; }    // stops first, see warmUp()
     void start()               { ignition = true; starter = 5.0; startT = kickT = coolT = 0;
                                  catchT = motor.kick ? (cold > 0.5 ? KICK : 0) + 0.06 : 0.35 + motor.wait * cold + 0.30 * grit.uni(); }
-    void warmStart()           { ignition = true; catchT = 0; omega = spec.idle * 2 * PI / 60; }
+    void warmStart()           { ignition = true; catchT = cold = 0; omega = spec.idle * 2 * PI / 60; }
 
     // For another program that has its own car: speed, gas and spark cut stay as set until the next call.
     void hold(double rpm, double gas, bool cut = false, bool on = true) {
