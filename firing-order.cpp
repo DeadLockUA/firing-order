@@ -34,6 +34,9 @@
 //  ADD YOUR OWN ENGINE: see makeEngines(), section 5. Loudness is set automatically.
 // =============================================================================
 
+// Define FIRING_ORDER_NO_APP to include the simulation in another program: no audio output, screen, keys or main().
+// Call flushDenormals() once on its audio thread, or engines that are switched off use 2 to 3 times more CPU.
+#ifndef FIRING_ORDER_NO_APP
 #if defined(_WIN32)
   #ifndef NOMINMAX
   #define NOMINMAX
@@ -56,6 +59,7 @@
   #if defined(__APPLE__)
     #include <AudioToolbox/AudioToolbox.h>
   #endif
+#endif
 #endif
 #if defined(__SSE2__) || defined(_M_X64)
   #include <xmmintrin.h>
@@ -97,7 +101,7 @@ static double smooth01(double x) { x = clampd(x, 0, 1); return x * x * (3 - 2 * 
 static double lpCoef(double fc, double sr = SR) { return 1.0 - std::exp(-2 * PI * fc / sr); }
 
 // Very small numbers make CPUs crawl; tell the CPU to round them to zero.
-static void flushDenormals() {
+[[maybe_unused]] static void flushDenormals() {
 #ifdef HAS_SSE
     _mm_setcsr(_mm_getcsr() | 0x8040);
 #endif
@@ -299,7 +303,16 @@ public:
     void coldStart()           { neutral(); ignition = false; coolT = 0.4; }    // stops first, see warmUp()
     void start()               { ignition = true; starter = 5.0; startT = kickT = coolT = 0;
                                  catchT = motor.kick ? (cold > 0.5 ? KICK : 0) + 0.06 : 0.35 + motor.wait * cold + 0.30 * grit.uni(); }
-    void warmStart()           { ignition = true; catchT = 0; omega = spec.idle * 2 * PI / 60; }
+    void warmStart()           { ignition = true; catchT = cold = 0; omega = spec.idle * 2 * PI / 60; }
+
+    // For another program that has its own car: speed, gas and spark cut stay as set until the next call.
+    void hold(double rpm, double gas, bool cut = false, bool on = true) {
+        holdRpm = true; ignition = on; limiting = cut;
+        omega = std::max(0.0, rpm) * 2 * PI / 60;
+        gasTarget = pedal = clampd(gas, 0, 1);
+    }
+    void release()                  { holdRpm = false; }                 // back to finding its own speed
+    void click(double strength = 9) { clunk = strength; }                // the sound of a gear going in
 
     enum class Shift { Ok, AtEnd, TooFast };
     Shift shift(int dir) {
@@ -699,7 +712,7 @@ private:
         // Rev limiter: cuts the spark until the revs have dropped a little. Holding the brake
         // and the gas in first gear uses it as launch control, at a lower speed.
         const double lim = launchHold ? spec.idle + 0.42 * (red - spec.idle) : red;
-        if (limiting) { limitHold -= DT; if (limitHold <= 0 && r < lim * 0.978) limiting = false; }
+        if (limiting) { limitHold -= DT; if (!holdRpm && limitHold <= 0 && r < lim * 0.978) limiting = false; }
         else if (r > lim && !holdRpm) { limiting = true; limitHold = 0.012; }
 
         // Overrun: most injected engines stop fuelling when you lift off, and ease it back in near idle.
@@ -1636,7 +1649,7 @@ static std::vector<EngineSpec> makeEngines() {
 // =============================================================================
 
 enum class Mic { Outside = 0, EngineBay = 1, Cabin = 2 };
-static const char* micName(int m) { return m == 0 ? "Outside" : (m == 1 ? "Engine bay" : "Cabin"); }
+[[maybe_unused]] static const char* micName(int m) { return m == 0 ? "Outside" : (m == 1 ? "Engine bay" : "Cabin"); }
 
 class Studio {
 public:
@@ -1834,7 +1847,7 @@ private:
     }
 };
 
-static bool renderFile(const EngineSpec& spec, const std::string& path, double seconds, int mic = 0, bool log = false) {
+[[maybe_unused]] static bool renderFile(const EngineSpec& spec, const std::string& path, double seconds, int mic = 0, bool log = false) {
     Engine e(spec); Studio st; AutoDriver d; WavWriter w;
     st.mic = mic; st.volume = 0.9;
     if (!w.open(path)) { std::fprintf(stderr, "Cannot write %s\n", path.c_str()); return false; }
@@ -1857,6 +1870,7 @@ static bool renderFile(const EngineSpec& spec, const std::string& path, double s
     return true;
 }
 
+#ifndef FIRING_ORDER_NO_APP
 // =============================================================================
 //  9. LIVE AUDIO OUTPUT: talks straight to the operating system
 // =============================================================================
@@ -2394,3 +2408,4 @@ int main(int argc, char** argv) {
     if (cmd == "--version") { std::puts("firing-order 1.2.0"); return 0; }
     return usage(cmd == "--help" || cmd == "-h" ? 0 : 1);
 }
+#endif  // FIRING_ORDER_NO_APP
