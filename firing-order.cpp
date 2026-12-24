@@ -314,6 +314,8 @@ public:
     void release()                  { holdRpm = false; }                 // back to its own speed
     void click(double strength = 9) { clunk = strength; }                // the gearbox
     void setHeat(double h)          { heat = clampd(h, 0, 1); }
+    void setFiring(int cylinder, bool on) { cyls.at(cylinder).fires = on; }   // off = this one misfires
+    double crankAngle() const       { return thetaDeg; }                 // degrees into the working cycle
 
     enum class Shift { Ok, AtEnd, TooFast };
     Shift shift(int dir) {
@@ -386,7 +388,7 @@ private:
         double V = 0, P = PATM, T = 400, m = 0, mf = 0;   // volume, pressure, temp, mass, fresh mass
         double back = 0;                                   // burnt gas pushed back into the intake
         double Q = 0, xb = 0, burnStart = 0, burnDur = 50; // heat release
-        bool   armed = true, burning = false;
+        bool   armed = true, burning = false, fires = true;
         double Ux = 0;                                     // last exhaust flow
         double trim = 1;                                   // each cylinder is a little different
         double Pcc = PATM;                                 // crankcase pressure (two-stroke)
@@ -706,7 +708,7 @@ private:
         c.burning = false;
 
         if (spec.diesel) {
-            if (!ignition || limiting || catchT > 0) return;
+            if (!ignition || limiting || catchT > 0 || !c.fires) return;
             double full = c.mf * 1.75e6;
             c.Q = full * std::min(1.0, thr) * (1 + spec.burnVar * rng.gauss()) * c.trim;
             if (rpm() > spec.redline * 0.97) c.Q *= clampd((spec.redline * 1.03 - rpm()) / (spec.redline * 0.06), 0, 1);
@@ -721,6 +723,7 @@ private:
         const double steady = 1 - 0.65 * clampd(pPlenum / PATM, 0, 1);
         eff = 1 - 0.45 * dil + (spec.burnVar * steady * 1.4 + 0.16 * dil) * rng.gauss();
         bool fire = spark && !(rng.uni() < (dil - 0.62) * 0.9) && !(rng.uni() < tcCut * 0.5);
+        fire = fire && c.fires;
 
         if (fire && fuelCut > 0) {
             // On the overrun a crackle tune fires a few cylinders very late, straight into the exhaust.
