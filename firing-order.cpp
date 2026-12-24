@@ -1442,6 +1442,7 @@ class Studio {
 public:
     std::atomic<int> mic{0};
     std::atomic<double> volume{0.8};
+    std::atomic<double> levelControl{1.0};                                    // 0 = real differences between idle and full throttle
 
     Studio() {
         const double len[4] = {0.0297, 0.0371, 0.0411, 0.0437};
@@ -1464,7 +1465,7 @@ public:
 
     void render(Engine& e, float* out, int frames, double fade0 = 1, double fade1 = 1) {
         const int m = mic.load();
-        const double vol = volume.load();
+        const double vol = volume.load(), power = -0.55 * levelControl.load();
         for (int n = 0; n < frames; ++n) {
             for (int k = 0; k < 2; ++k) {
                 double a, b, c, d; e.step(a, b, c, d);
@@ -1497,7 +1498,7 @@ public:
             const double pk = 0.5 * (L * L + R * R);
             env += (pk > env ? 0.0009 : 0.00010) * (pk - env);
             const double lvl = std::sqrt(env) + 1e-4;
-            const double g = std::pow(lvl / 0.9, -0.55) * 0.24;
+            const double g = std::pow(lvl / 0.9, power) * 0.24;
             gain += 0.002 * (std::min(g, 1.6) - gain);
             const double fade = fade0 + (fade1 - fade0) * n / frames;
             L *= gain * vol * fade * 1.15; R *= gain * vol * fade * 1.15;
