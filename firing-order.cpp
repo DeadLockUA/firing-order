@@ -34,6 +34,8 @@
 //  ADD YOUR OWN ENGINE: see makeEngines(), section 5. Loudness is set automatically.
 // =============================================================================
 
+// Define FIRING_ORDER_NO_APP to include the simulation in another program: no audio output, screen, keys or main().
+#ifndef FIRING_ORDER_NO_APP
 #if defined(_WIN32)
   #ifndef NOMINMAX
   #define NOMINMAX
@@ -56,6 +58,7 @@
   #if defined(__APPLE__)
     #include <AudioToolbox/AudioToolbox.h>
   #endif
+#endif
 #endif
 #if defined(__SSE2__) || defined(_M_X64)
   #include <xmmintrin.h>
@@ -1641,6 +1644,7 @@ static bool renderFile(const EngineSpec& spec, const std::string& path, double s
     return true;
 }
 
+#ifndef FIRING_ORDER_NO_APP
 // =============================================================================
 //  9. LIVE AUDIO OUTPUT: talks straight to the operating system
 // =============================================================================
@@ -2176,3 +2180,4 @@ int main(int argc, char** argv) {
     if (cmd == "--version") { std::puts("firing-order 1.1.1"); return 0; }
     return usage(cmd == "--help" || cmd == "-h" ? 0 : 1);
 }
+#endif  // FIRING_ORDER_NO_APP
