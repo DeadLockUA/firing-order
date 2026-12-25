@@ -566,7 +566,7 @@ private:
         double e = 0, i = 0, m = 0; int k = 0;
         OnePole hL, hR, hI; hL.set(35); hR.set(35); hI.set(35);
         const int warm = static_cast<int>(SR * 0.45), total = static_cast<int>(SR * 0.85);
-        t.spec.exLevel = t.spec.inLevel = t.spec.mechLevel = 1; t.muteExtras = true;
+        t.spec.exLevel = t.spec.inLevel = t.spec.mechLevel = t.spec.intakeHiss = 1; t.muteExtras = true;
         for (int s = 0; s < total; ++s) {
             double a, b, c, d; t.step(a, b, c, d);
             a = hL.hp(a); b = hR.hp(b); c = hI.hp(c);
