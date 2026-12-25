@@ -254,6 +254,9 @@ struct EngineSpec {
     Valve  bov = Valve::None;
 
     double crackle = 0.0;                        // pops on the overrun, 0..1
+    double popLevel = 1, popLength = 1;          // loudness of a pop; its length, short and dry to long and dull
+    double popSpread = 0;                        // how much quieter than popLevel the quietest pop is, 0..1
+    double popLimit = 1;                         // fuel and loudness of the pops while the limiter or a shift cuts the spark
     double exLevel = 1, inLevel = 0.35, mechLevel = 0.18, gearWhine = 0;
     std::array<double, 3> block{{850, 1900, 3600}};      // structure resonances, Hz
 
@@ -399,8 +402,8 @@ private:
     struct Bank {
         std::vector<Pipe> pipes;
         std::vector<int>  heads;
-        OnePole tip, n1, n2, air;
-        double fuel = 0, popEnv = 0, popTail = 0, popAmp = 0, popRise = 0, popTau = 0.002, panL = 0.7, panR = 0.7;
+        OnePole tip, n1, n2, air, popSoft;
+        double fuel = 0, popEnv = 0, popTail = 0, popAmp = 0, popRise = 0, popTau = 0.002, popGain = 1, panL = 0.7, panR = 0.7;
         double pj = 0, fIn = 0;
     };
 
@@ -421,7 +424,7 @@ private:
     double pPlenum = PATM, boost = 0, turbo = 0, exFlow = 0, exFlowRef = 1, throttleFlow = 0;
     double heat = 0.4, torqueLP = 0, peakTorque = 100;
     bool   ignition = false;
-    double catchT = 0, starter = 0, fuelCut = 0, limitHold = 0;
+    double catchT = 0, starter = 0, fuelCut = 0, limitHold = 0, sinceCut = 1;
     bool   limiting = false, overrun = false, cutSpark = false;
     bool   holdRpm = false;
     // gearbox and clutch
@@ -504,6 +507,7 @@ private:
             const double rTip = spec.exhaust.back().dia / 2;
             bk.tip.set(clampd(0.18 * cEx / rTip, 800, 9000));
             bk.n1.set(3200); bk.n2.set(260); bk.air.set(spec.airHz);
+            bk.popSoft.set(20000 / std::pow(std::max(1.0, spec.popLength), 2.5));          // a long pop is dull too
             const double pan = nb == 1 ? 0 : (2.0 * b / (nb - 1) - 1) * 0.55;
             bk.panL = std::cos((pan + 1) * PI / 4); bk.panR = std::sin((pan + 1) * PI / 4);
         }
@@ -672,6 +676,7 @@ private:
         fuelCut = clampd(fuelCut + DT * (overrun ? 7.0 : (want > 0.02 ? -40.0 : -4.0)), 0, 1);
         if (catchT > 0) catchT -= DT;                                   // still cranking, not caught yet
         spark = ignition && !cutSpark && !limiting && catchT <= 0;
+        sinceCut = cutSpark || limiting ? 0 : sinceCut + DT;
 
         if (starter > 0) { starter -= DT; if (r > spec.idle * 0.7) starter = 0; }
         else if (ignition && !holdRpm && r < spec.idle * 0.35) starter = 2.0;          // about to stall: crank it again
@@ -731,7 +736,8 @@ private:
             else if (rng.uni() < fuelCut) { banks[c.s.bank].fuel += c.mf * spec.crackle * 0.6; return; }
         }
         if (!fire) {
-            if (catchT <= 0) banks[c.s.bank].fuel += c.mf * (0.25 + spec.crackle);        // unburnt mixture leaves
+            const double share = limiting || cutSpark ? spec.popLimit : 1;
+            if (catchT <= 0) banks[c.s.bank].fuel += c.mf * (0.25 + spec.crackle) * share;    // unburnt mixture leaves
             return;
         }
         c.Q = c.mf * fuelMix * clampd(eff, 0.1, 1.25) * c.trim * idleSpark;
@@ -954,8 +960,10 @@ private:
             const double unit = Vd * 1.2;
             const double f = b.fuel / unit;
             if (f > 0.15 && heat > 0.12 && rng.uni() < DT * std::min(f, 6.0) * 7.0 * (0.15 + spec.crackle)) {
-                b.popAmp = std::min(f, 4.0) * (0.25 + rng.uni()) * unit * 55000;
-                b.popEnv = b.popTail = 1; b.popRise = 0; b.popTau = 0.0010 + 0.0022 * rng.uni();
+                const double chance = rng.uni();
+                b.popAmp = std::min(f, 4.0) * (0.25 + chance) * unit * 55000;
+                b.popEnv = b.popTail = 1; b.popRise = 0; b.popTau = (0.0010 + 0.0022 * rng.uni()) * spec.popLength;
+                b.popGain = spec.popLevel * (1 - spec.popSpread * (1 - chance)) * (sinceCut < 0.15 ? spec.popLimit : 1);
                 b.fuel *= 0.35;
             }
         }
@@ -966,7 +974,8 @@ private:
         // The burning pocket swells, then shrinks again as it cools: a crack, not a thud.
         // Limited so it never exceeds a strong blowdown pulse.
         const double swell = (b.popEnv - 0.25 * b.popTail) * b.popRise;
-        return clampd(b.popAmp * 1.25 * swell, -0.25, 0.60) * (1 + 0.5 * rng.bi());
+        const double pop = b.popGain * clampd(b.popAmp * 1.25 * swell, -0.25, 0.60) * (1 + 0.5 * rng.bi());
+        return spec.popLength > 1 ? b.popSoft.lp(pop) : pop;
     }
 
     // ---- a loose flap ---------------------------------------------------------------------
