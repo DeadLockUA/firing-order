@@ -251,6 +251,7 @@ struct EngineSpec {
 
     Blown  blown = Blown::None;
     double boostBar = 0, spool = 1.0, whistle = 1.0;
+    double turbineSpeed = 1, turbineLag = 1;     // shaft speed, heard as the whistle; time to spin up and down
     Valve  bov = Valve::None;
 
     double crackle = 0.0;                        // pops on the overrun, 0..1
@@ -685,7 +686,7 @@ private:
         if (spec.blown == Blown::Turbo) {
             double drive = clampd(exFlow / exFlowRef, 0, 1.6);
             double target = std::min(1.0, std::pow(drive, 0.8) * (0.25 + 0.75 * thr));
-            double tau = (target > turbo ? 0.55 : 0.85) * spec.spool;
+            double tau = (target > turbo ? 0.55 : 0.85) * spec.spool * spec.turbineLag;
             turbo += (target - turbo) * DT / tau;
             boost = spec.boostBar * 1e5 * turbo * turbo;
             if (lastThr - thrLP > 0.35 && boost > 0.22e5 && bovT <= 0 && spec.bov != Valve::None) {
@@ -1121,7 +1122,7 @@ private:
         wob += 0.0006 * (rng.bi() - wob);
         double y = 0;
         if (spec.blown == Blown::Turbo) {
-            const double rps = (250 + 2150 * turbo) / std::sqrt(spec.spool);      // turbo shaft speed
+            const double rps = (250 + 2150 * turbo) / std::sqrt(spec.spool) * spec.turbineSpeed;      // turbo shaft speed
             phTurbo += rps * (1 + 0.05 * wob) * DT; phTurbo -= std::floor(phTurbo);
             const double lvl = std::pow(turbo, 1.6) * (0.35 + 0.65 * thr);
             y += (std::sin(2 * PI * phTurbo) * 0.55 + 0.30 * std::sin(4 * PI * phTurbo)) * lvl * 0.075 * spec.whistle;
