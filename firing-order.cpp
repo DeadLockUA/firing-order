@@ -699,7 +699,8 @@ private:
             }
             lastThr += (thrLP - lastThr) * DT * 9;
         } else if (spec.blown == Blown::Roots) {
-            boost = spec.boostBar * 1e5 * smooth01(thr * 1.3) * clampd(r / red * 1.8, 0, 1);
+            const double target = spec.boostBar * 1e5 * smooth01(thr * 1.3) * clampd(r / red * 1.8, 0, 1);
+            boost = holdRpm ? boost + (target - boost) * DT / 0.02 : target;   // a held speed comes in steps, which would be heard
         }
         double load = clampd(exFlow / exFlowRef, 0, 1);
         heat += (load - heat) * DT * 1.2;
