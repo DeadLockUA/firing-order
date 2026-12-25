@@ -311,12 +311,12 @@ public:
 
     // Driven by another program: it sets speed, gas and spark cut before every few steps.
     void hold(double rpm, double gas, bool cut, bool run = true) {
-        holdRpm = true; ignition = run;
+        holdRpm = steppedRpm = true; ignition = run;
         omega = std::max(1.0, rpm) * 2 * PI / 60;
         gasTarget = pedal = clampd(gas, 0, 1);
         limiting = cut; if (cut) limitHold = 0.001;
     }
-    void release()                  { holdRpm = false; }                 // back to its own speed
+    void release()                  { holdRpm = steppedRpm = false; }                 // back to its own speed
     void click(double strength = 9) { clunk = strength; }                // the gearbox
     void setHeat(double h)          { heat = clampd(h, 0, 1); }
     void setFiring(int cylinder, bool on) { cyls.at(cylinder).fires = on; }   // off = this one misfires
@@ -428,7 +428,7 @@ private:
     bool   ignition = false;
     double catchT = 0, starter = 0, fuelCut = 0, limitHold = 0, sinceCut = 1;
     bool   limiting = false, overrun = false, cutSpark = false;
-    bool   holdRpm = false;
+    bool   holdRpm = false, steppedRpm = false;                          // the second: held by hold(), step by step
     // gearbox and clutch
     int    gear = 0, shiftFrom = 0, shiftTo = 0, queued = 0;
     bool   shifting = false, swapped = false, quick = false, locked = false, automatic = false, launchHold = false;
@@ -700,7 +700,7 @@ private:
             lastThr += (thrLP - lastThr) * DT * 9;
         } else if (spec.blown == Blown::Roots) {
             const double target = spec.boostBar * 1e5 * smooth01(thr * 1.3) * clampd(r / red * 1.8, 0, 1);
-            boost = holdRpm ? boost + (target - boost) * DT / 0.02 : target;   // a held speed comes in steps, which would be heard
+            boost = steppedRpm ? boost + (target - boost) * DT / 0.02 : target;   // the steps of a speed from outside would be heard
         }
         double load = clampd(exFlow / exFlowRef, 0, 1);
         heat += (load - heat) * DT * 1.2;
