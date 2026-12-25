@@ -252,6 +252,7 @@ struct EngineSpec {
     Blown  blown = Blown::None;
     double boostBar = 0, spool = 1.0, whistle = 1.0;
     double turbineSpeed = 1, turbineLag = 1;     // shaft speed, heard as the whistle; time to spin up and down
+    double turbineFrom = 0, turbineCoast = 0;    // rpm below which nothing drives it (0 = always driven); how much of the whistle stays when the gas goes, 0..1
     Valve  bov = Valve::None;
 
     double crackle = 0.0;                        // pops on the overrun, 0..1
@@ -422,7 +423,7 @@ private:
     double omega = 0, thetaDeg = 0;
     double pedal = 0, thr = 0, thrLP = 0, idleTrim = 0.02, idleAir = 0, idleSpark = 1, rateLP = 0, lastRpm = 0, brake = 0;
     double gasTarget = 0, brakeTarget = 0, clutchTarget = 0, clutchPedal = 0, want = 0, alpha = 0, lastOmega = 0;
-    double pPlenum = PATM, boost = 0, turbo = 0, exFlow = 0, exFlowRef = 1, throttleFlow = 0;
+    double pPlenum = PATM, boost = 0, turbo = 0, blowing = 0, exFlow = 0, exFlowRef = 1, throttleFlow = 0;
     double heat = 0.4, torqueLP = 0, peakTorque = 100;
     bool   ignition = false;
     double catchT = 0, starter = 0, fuelCut = 0, limitHold = 0, sinceCut = 1;
@@ -686,8 +687,10 @@ private:
         if (spec.blown == Blown::Turbo) {
             double drive = clampd(exFlow / exFlowRef, 0, 1.6);
             double target = std::min(1.0, std::pow(drive, 0.8) * (0.25 + 0.75 * thr));
+            if (spec.turbineFrom > 0) target *= smooth01((r - spec.turbineFrom) / 1000);   // full drive 1000 rpm above it
             double tau = (target > turbo ? 0.55 : 0.85) * spec.spool * spec.turbineLag;
             turbo += (target - turbo) * DT / tau;
+            blowing = std::max(thr, blowing - blowing * DT / (0.85 * spec.spool * spec.turbineLag));
             boost = spec.boostBar * 1e5 * turbo * turbo;
             if (lastThr - thrLP > 0.35 && boost > 0.22e5 && bovT <= 0 && spec.bov != Valve::None) {
                 bovT = spec.bov == Valve::BlowOff ? 0.55 : 0.95;
@@ -1124,7 +1127,7 @@ private:
         if (spec.blown == Blown::Turbo) {
             const double rps = (250 + 2150 * turbo) / std::sqrt(spec.spool) * spec.turbineSpeed;      // turbo shaft speed
             phTurbo += rps * (1 + 0.05 * wob) * DT; phTurbo -= std::floor(phTurbo);
-            const double lvl = std::pow(turbo, 1.6) * (0.35 + 0.65 * thr);
+            const double lvl = std::pow(turbo, 1.6) * (0.35 + 0.65 * std::max(thr, spec.turbineCoast * blowing));
             y += (std::sin(2 * PI * phTurbo) * 0.55 + 0.30 * std::sin(4 * PI * phTurbo)) * lvl * 0.075 * spec.whistle;
             y += whLp.lp(rng.bi()) * lvl * turbo * 0.045 * spec.whistle * spec.turboHiss;   // compressor rush
             if (bovT > 0) {
