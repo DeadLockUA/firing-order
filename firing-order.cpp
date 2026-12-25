@@ -245,6 +245,7 @@ struct EngineSpec {
     double crossMix = 0;
     double steep = 1.0;                          // exhaust rasp
     double exNoise = 1.0;                        // turbulence hiss
+    double intakeHiss = 1.0, turboHiss = 1.0;    // the same at the air inlet and in the compressor
     double airHz = 11000;                        // distance to the listener dulls the exhaust
 
     double runnerLen = 0.32, plenum = 3.0;       // metres, litres
@@ -286,7 +287,9 @@ class Engine {
 public:
     EngineSpec spec;
 
-    explicit Engine(const EngineSpec& s, bool calibrate = true) : spec(s) {
+    // Engines with another seed differ a little, like two cars of the same model.
+    explicit Engine(const EngineSpec& s, bool calibrate = true, uint32_t seed = 0) : spec(s) {
+        for (Rng* r : {&rng, &camNoise, &grit}) r->s *= 2 * seed + 1;    // odd, so never 0
         build();
         if (calibrate) calibrateLevels();
     }
@@ -955,7 +958,7 @@ private:
         throttleFlow += 0.02 * (-md - throttleFlow);
 
         inNoise.a = inDull + (inBright - inDull) * rush;
-        const double hiss = inNoise.lp(rng.bi()) * std::fabs(Ud) * duct.Z * 0.05 * rush;
+        const double hiss = inNoise.lp(rng.bi()) * std::fabs(Ud) * duct.Z * 0.05 * rush * spec.intakeHiss;
         const double back = -ductTip.lp(duct.outF) * 0.96;
         const double inside = muteExtras || plain ? 0 : ease * (1 - loose);          // levels are set with the plain hiss
         in = duct.outF + back + hiss * (1 - inside);
@@ -1263,7 +1266,7 @@ private:
             phTurbo += rps * (1 + 0.05 * wob) * DT; phTurbo -= std::floor(phTurbo);
             const double lvl = std::pow(turbo, 1.6) * (0.35 + 0.65 * thr);
             y += (std::sin(2 * PI * phTurbo) * 0.55 + 0.30 * std::sin(4 * PI * phTurbo)) * lvl * 0.075 * spec.whistle;
-            y += whLp.lp(rng.bi()) * lvl * turbo * 0.045 * spec.whistle;            // compressor rush
+            y += whLp.lp(rng.bi()) * lvl * turbo * 0.045 * spec.whistle * spec.turboHiss;   // compressor rush
             if (bovT > 0) {
                 bovT -= DT;
                 double nz = bovLp.lp(rng.bi()); nz = bovHp.hp(nz);
@@ -1659,6 +1662,7 @@ class Studio {
 public:
     std::atomic<int> mic{0};
     std::atomic<double> volume{0.8};
+    std::atomic<double> levelControl{1.0};       // 0 = off: idle is as quiet next to full throttle as it really is
 
     Studio() {
         const double len[4] = {0.0297, 0.0371, 0.0411, 0.0437};
@@ -1681,7 +1685,7 @@ public:
 
     void render(Engine& e, float* out, int frames, double fade0 = 1, double fade1 = 1) {
         const int m = mic.load();
-        const double vol = volume.load();
+        const double vol = volume.load(), power = -0.55 * levelControl.load();
         e.inCabin = m == static_cast<int>(Mic::Cabin);
         for (int n = 0; n < frames; ++n) {
             for (int k = 0; k < 2; ++k) {
@@ -1715,7 +1719,7 @@ public:
             const double pk = 0.5 * (L * L + R * R);
             env += (pk > env ? 0.0009 : 0.00010) * (pk - env);
             const double lvl = std::sqrt(env) + 1e-4;
-            const double g = std::pow(lvl / 0.9, -0.55) * 0.24;
+            const double g = std::pow(lvl / 0.9, power) * 0.24;
             gain += 0.002 * (std::min(g, 1.6) - gain);
             const double fade = fade0 + (fade1 - fade0) * n / frames;
             L *= gain * vol * fade * 1.15; R *= gain * vol * fade * 1.15;
